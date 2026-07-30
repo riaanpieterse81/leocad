@@ -516,6 +516,17 @@ parts construct holes as inline geometry. Complete coverage still requires the
 optional semantic connector provider described in Stage 4; geometry anchors
 remain the fallback when neither source is available.
 
+Run `python3 tools/connection_audit.py /path/to/complete.zip` to list
+connector-like primitives used by the installed parts library, ordered by
+reference count. The report compares them with the built-in registry and shows
+the primitive title so high-use semantic containers can be distinguished from
+low-level edge, ring and negative-surface geometry before registration.
+
+The next audited family expansion covers standard Technic one-sided and
+extended connector holes (`connhol2.dat`, `connhol3.dat`), half-width beam
+holes, reduced and two-sided-open axle holes, extended peg-hole entrances, and
+the common frictionless pin containers `connect.dat` and `connect7.dat`.
+
 The Stage 0 pink normal, cyan triangle and white/yellow/orange point overlay
 has been removed from the normal Select tool. It was a development diagnostic,
 not part of the Align interaction. Detailed triangle hits remain available
@@ -611,6 +622,17 @@ project's Qt build. At minimum, isolate and test these pure operations:
 | Step with animation keys | Keys follow existing move/rotate behavior |
 | Large model hover | Preview remains interactive |
 | Part without metadata | Universal anchors remain available |
+
+### Recursive primitive connections
+
+Connection metadata discovered in a preloaded primitive must be copied through
+every parent primitive using the same accumulated transform as its geometry.
+This is required for composite parts such as `11272.dat`: its centre axle hole
+references `axlehol5.dat` directly, while the two perpendicular outer holes
+reach that same semantic primitive through `bush0.dat` and `bush0a.dat`.
+When a parent primitive has its own registered connection, that explicit
+connection replaces inherited child connections so implementation fragments do
+not create duplicate or partial axes.
 
 ### Semantic metadata fixtures
 

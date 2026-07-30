@@ -527,7 +527,7 @@ void lcLibraryMeshData::AddIndices(lcMeshDataType MeshDataType, lcMeshPrimitiveT
 	*IndexBuffer = &Indices[CurrentSize];
 }
 
-void lcLibraryMeshData::AddMeshData(const lcLibraryMeshData& Data, const lcMatrix44& Transform, quint32 CurrentColorCode, bool InvertWinding, bool InvertNormals, lcMeshLoaderTextureMap* TextureMap, lcMeshDataType OverrideDestIndex)
+void lcLibraryMeshData::AddMeshData(const lcLibraryMeshData& Data, const lcMatrix44& Transform, quint32 CurrentColorCode, bool InvertWinding, bool InvertNormals, lcMeshLoaderTextureMap* TextureMap, lcMeshDataType OverrideDestIndex, bool AddConnections)
 {
 	for (int MeshDataIdx = 0; MeshDataIdx < LC_NUM_MESHDATA_TYPES; MeshDataIdx++)
 	{
@@ -536,9 +536,13 @@ void lcLibraryMeshData::AddMeshData(const lcLibraryMeshData& Data, const lcMatri
 	}
 
 	mHasTextures |= (Data.mHasTextures || TextureMap);
+
+	if (AddConnections)
+		for (const lcPartConnection& Connection : Data.mConnections)
+			AddConnection(Connection.Type, Connection.Gender, lcMul31(Connection.Start, Transform), lcMul31(Connection.End, Transform), lcMul30(Connection.Tangent, Transform));
 }
 
-void lcLibraryMeshData::AddMeshDataNoDuplicateCheck(const lcLibraryMeshData& Data, const lcMatrix44& Transform, quint32 CurrentColorCode, bool InvertWinding, bool InvertNormals, lcMeshLoaderTextureMap* TextureMap, lcMeshDataType OverrideDestIndex)
+void lcLibraryMeshData::AddMeshDataNoDuplicateCheck(const lcLibraryMeshData& Data, const lcMatrix44& Transform, quint32 CurrentColorCode, bool InvertWinding, bool InvertNormals, lcMeshLoaderTextureMap* TextureMap, lcMeshDataType OverrideDestIndex, bool AddConnections)
 {
 	for (int MeshDataIdx = 0; MeshDataIdx < LC_NUM_MESHDATA_TYPES; MeshDataIdx++)
 	{
@@ -547,6 +551,10 @@ void lcLibraryMeshData::AddMeshDataNoDuplicateCheck(const lcLibraryMeshData& Dat
 	}
 
 	mHasTextures |= (Data.mHasTextures || TextureMap);
+
+	if (AddConnections)
+		for (const lcPartConnection& Connection : Data.mConnections)
+			AddConnection(Connection.Type, Connection.Gender, lcMul31(Connection.Start, Transform), lcMul31(Connection.End, Transform), lcMul30(Connection.Tangent, Transform));
 }
 
 lcMeshLoaderMaterial* lcLibraryMeshData::GetMaterial(quint32 ColorCode)
@@ -1421,7 +1429,8 @@ bool lcMeshLoader::ReadMeshData(lcFile& File, const lcMatrix44& CurrentTransform
 			IncludeTransform = lcMul(IncludeTransform, CurrentTransform);
 			bool Mirror = IncludeTransform.Determinant() < 0.0f;
 			lcPartConnection PrimitiveConnection;
-			if (lcGetPrimitiveConnection(FileName, PrimitiveConnection))
+			const bool HasPrimitiveConnection = lcGetPrimitiveConnection(FileName, PrimitiveConnection);
+			if (HasPrimitiveConnection)
 			{
 				mMeshData.AddConnection(PrimitiveConnection.Type, PrimitiveConnection.Gender,
 					lcMul31(PrimitiveConnection.Start, IncludeTransform), lcMul31(PrimitiveConnection.End, IncludeTransform),
@@ -1439,13 +1448,13 @@ bool lcMeshLoader::ReadMeshData(lcFile& File, const lcMatrix44& CurrentTransform
 					break;
 
 				if (Primitive->mStud)
-					mMeshData.AddMeshDataNoDuplicateCheck(Primitive->mMeshData, IncludeTransform, ColorCode, Mirror ^ InvertNext, InvertNext, TextureMap, MeshDataType);
+					mMeshData.AddMeshDataNoDuplicateCheck(Primitive->mMeshData, IncludeTransform, ColorCode, Mirror ^ InvertNext, InvertNext, TextureMap, MeshDataType, !HasPrimitiveConnection);
 				else if (!Primitive->mSubFile)
 				{
 					if (mOptimize)
-						mMeshData.AddMeshData(Primitive->mMeshData, IncludeTransform, ColorCode, Mirror ^ InvertNext, InvertNext, TextureMap, MeshDataType);
+						mMeshData.AddMeshData(Primitive->mMeshData, IncludeTransform, ColorCode, Mirror ^ InvertNext, InvertNext, TextureMap, MeshDataType, !HasPrimitiveConnection);
 					else
-						mMeshData.AddMeshDataNoDuplicateCheck(Primitive->mMeshData, IncludeTransform, ColorCode, Mirror ^ InvertNext, InvertNext, TextureMap, MeshDataType);
+						mMeshData.AddMeshDataNoDuplicateCheck(Primitive->mMeshData, IncludeTransform, ColorCode, Mirror ^ InvertNext, InvertNext, TextureMap, MeshDataType, !HasPrimitiveConnection);
 				}
 				else
 					Library->GetPrimitiveFile(Primitive, FileCallback);
