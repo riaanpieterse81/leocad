@@ -238,6 +238,7 @@ public:
 	void ToggleFullScreen();
 
 	void UpdateSelectedObjects(bool SelectionChanged);
+	void SetStatusBarMessage(const QString& Message);
 	void UpdateTimeline(bool Clear, bool UpdateItems);
 	void UpdatePaste(bool Enabled);
 	void UpdateCurrentStep();

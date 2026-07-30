@@ -7,6 +7,7 @@ enum class lcRenderMeshState : int
 	Default,
 	Selected,
 	Focused,
+	Preview,
 	Faded,
 	Highlighted
 };

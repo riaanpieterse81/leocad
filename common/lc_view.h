@@ -3,6 +3,7 @@
 #include "lc_context.h"
 #include "lc_math.h"
 #include "lc_commands.h"
+#include "lc_align.h"
 
 struct lcInsertPieceInfo;
 enum class lcCameraProjection;
@@ -244,6 +245,8 @@ public:
 	void EndPanGesture(bool Accept);
 	void StartOrbitTracking();
 	void CancelTrackingOrClearSelectionAction();
+	bool IsAlignKey(int Key) const;
+	bool HandleAlignKey(int Key);
 
 	void SetViewpoint(lcViewpoint Viewpoint);
 	void SetViewpoint(const lcVector3& Position);
@@ -303,6 +306,17 @@ protected:
 	void DrawSelectZoomRegionOverlay();
 	void DrawRotateViewOverlay();
 	void DrawGrid();
+	void UpdateAlignHover();
+	bool UpdateAlignPreviewTransform();
+	void UpdateAlignStatus() const;
+	void DrawAlignOverlay() const;
+	void AlignToolClicked();
+	void ResetAlignTool();
+
+#ifndef QT_NO_DEBUG
+	void UpdateDebugRayHit();
+	void DrawDebugRayHit() const;
+#endif
 
 	lcMatrix44 GetTileProjectionMatrix(int CurrentRow, int CurrentColumn, int CurrentTileWidth, int CurrentTileHeight) const;
 
@@ -361,6 +375,43 @@ protected:
 
 	lcVertexBuffer mGridBuffer;
 	int mGridSettings[7];
+
+	enum class lcAlignToolState
+	{
+		Inactive,
+		ChooseSource,
+		ChooseTarget
+	};
+
+	lcAlignToolState mAlignToolState = lcAlignToolState::Inactive;
+	lcPiece* mAlignPiece = nullptr;
+	lcPiece* mAlignHoverPiece = nullptr;
+	bool mAlignHoverValid = false;
+	bool mAlignPreviewValid = false;
+	bool mAlignPositionOnly = false;
+	bool mAlignFlip = false;
+	float mAlignRollDegrees = 0.0f;
+	lcAlignAnchor mAlignHoverAnchor;
+	lcAlignAnchor mAlignSourceAnchor;
+	lcAlignAnchor mAlignSourceDisplayAnchor;
+	lcMatrix44 mAlignPreviewTransform;
+	std::vector<lcVector3> mAlignConnectionVertices;
+
+#ifndef QT_NO_DEBUG
+	enum class lcDebugRayHitSnap
+	{
+		None,
+		Vertex,
+		EdgeMidpoint
+	};
+
+	bool mDebugRayHitValid = false;
+	lcDebugRayHitSnap mDebugRayHitSnap = lcDebugRayHitSnap::None;
+	lcVector3 mDebugRayHitPosition;
+	lcVector3 mDebugRayHitNormal;
+	lcVector3 mDebugRayHitVertices[3];
+	std::vector<lcVector3> mDebugConnectionVertices;
+#endif
 
 	static QPointer<lcFindReplaceWidget> mFindWidget;
 	static lcFindReplaceParams mFindReplaceParams;

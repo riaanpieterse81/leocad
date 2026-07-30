@@ -106,6 +106,7 @@ enum lcCommandId
 	LC_EDIT_ACTION_SELECT,
 	LC_EDIT_ACTION_MOVE,
 	LC_EDIT_ACTION_ROTATE,
+	LC_EDIT_ACTION_ALIGN,
 	LC_EDIT_ACTION_DELETE,
 	LC_EDIT_ACTION_PAINT,
 	LC_EDIT_ACTION_COLOR_PICKER,
@@ -311,6 +312,7 @@ enum class lcTool
 	Select,
 	Move,
 	Rotate,
+	Align,
 	Eraser,
 	Paint,
 	ColorPicker,
@@ -323,4 +325,3 @@ enum class lcTool
 };
 
 extern const char* gToolNames[];
-

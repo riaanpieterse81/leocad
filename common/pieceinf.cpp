@@ -217,6 +217,7 @@ bool PieceInfo::MinIntersectDist(const lcVector3& Start, const lcVector3& End, f
 			PieceInfoRayTest.Transform = lcMatrix44Identity();
 			MinDistance = Distance;
 			PieceInfoRayTest.Plane = Plane;
+			PieceInfoRayTest.MeshRayHit.HasIntersection = false;
 			return true;
 		}
 
@@ -232,7 +233,7 @@ bool PieceInfo::MinIntersectDist(const lcVector3& Start, const lcVector3& End, f
 
 	if (mMesh)
 	{
-		if (mMesh->MinIntersectDist(Start, End, MinDistance, PieceInfoRayTest.Plane))
+		if (mMesh->MinIntersectDist(Start, End, MinDistance, PieceInfoRayTest.Plane, &PieceInfoRayTest.MeshRayHit))
 		{
 			PieceInfoRayTest.Info = this;
 			PieceInfoRayTest.Transform = lcMatrix44Identity();

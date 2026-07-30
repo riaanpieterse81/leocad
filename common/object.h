@@ -1,6 +1,7 @@
 #pragma once
 
 #include "lc_math.h"
+#include "lc_mesh.h"
 #include "lc_objectproperty.h"
 
 enum class lcObjectType
@@ -23,6 +24,7 @@ struct lcPieceInfoRayTest
 	const PieceInfo* Info = nullptr;
 	lcMatrix44 Transform;
 	lcVector3 Plane;
+	lcMeshRayHit MeshRayHit;
 };
 
 struct lcObjectRayTest

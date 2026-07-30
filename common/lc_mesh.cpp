@@ -8,7 +8,7 @@
 #include "lc_library.h"
 
 #define LC_MESH_FILE_ID      LC_FOURCC('M', 'E', 'S', 'H')
-#define LC_MESH_FILE_VERSION 0x0121
+#define LC_MESH_FILE_VERSION 0x0124
 
 lcMesh* gPlaceholderMesh;
 
@@ -169,7 +169,7 @@ void lcMesh::CreateBox()
 }
 
 template<typename IndexType>
-bool lcMesh::MinIntersectDist(const lcVector3& Start, const lcVector3& End, float& MinDistance, lcVector3& HitPlane)
+bool lcMesh::MinIntersectDist(const lcVector3& Start, const lcVector3& End, float& MinDistance, lcVector3& HitPlane, lcMeshRayHit* RayHit)
 {
 	float Distance;
 	lcVector3 IntersectionPlane;
@@ -179,6 +179,30 @@ bool lcMesh::MinIntersectDist(const lcVector3& Start, const lcVector3& End, floa
 
 	bool Hit = false;
 	lcVector3 Intersection;
+
+	auto TestTriangle = [&](const lcVector3& Vertex1, const lcVector3& Vertex2, const lcVector3& Vertex3, int SectionIndex, int TriangleIndex)
+	{
+		if (!lcLineTriangleMinIntersection(Vertex1, Vertex2, Vertex3, Start, End, &MinDistance, &Intersection))
+			return;
+
+		Hit = true;
+
+		if (!RayHit)
+			return;
+
+		const lcVector3 TriangleNormal = lcCross(Vertex2 - Vertex1, Vertex3 - Vertex1);
+		const float NormalLengthSquared = TriangleNormal.LengthSquared();
+
+		RayHit->Distance = MinDistance;
+		RayHit->Position = Intersection;
+		RayHit->Normal = NormalLengthSquared > 0.0f ? TriangleNormal / sqrtf(NormalLengthSquared) : lcVector3(0.0f, 0.0f, 0.0f);
+		RayHit->Vertices[0] = Vertex1;
+		RayHit->Vertices[1] = Vertex2;
+		RayHit->Vertices[2] = Vertex3;
+		RayHit->SectionIndex = SectionIndex;
+		RayHit->TriangleIndex = TriangleIndex;
+		RayHit->HasIntersection = true;
+	};
 
 	for (int SectionIdx = 0; SectionIdx < mLods[LC_MESH_LOD_HIGH].NumSections; SectionIdx++)
 	{
@@ -195,8 +219,7 @@ bool lcMesh::MinIntersectDist(const lcVector3& Start, const lcVector3& End, floa
 				const lcVector3& v2 = Verts[Indices[Idx + 1]].Position;
 				const lcVector3& v3 = Verts[Indices[Idx + 2]].Position;
 
-				if (lcLineTriangleMinIntersection(v1, v2, v3, Start, End, &MinDistance, &Intersection))
-					Hit = true;
+				TestTriangle(v1, v2, v3, SectionIdx, Idx / 3);
 			}
 		}
 		else if (Section->PrimitiveType == LC_MESH_TEXTURED_TRIANGLES)
@@ -210,8 +233,7 @@ bool lcMesh::MinIntersectDist(const lcVector3& Start, const lcVector3& End, floa
 				const lcVector3& v2 = Verts[Indices[Idx + 1]].Position;
 				const lcVector3& v3 = Verts[Indices[Idx + 2]].Position;
 
-				if (lcLineTriangleMinIntersection(v1, v2, v3, Start, End, &MinDistance, &Intersection))
-					Hit = true;
+				TestTriangle(v1, v2, v3, SectionIdx, Idx / 3);
 			}
 		}
 	}
@@ -222,12 +244,12 @@ bool lcMesh::MinIntersectDist(const lcVector3& Start, const lcVector3& End, floa
 	return Hit;
 }
 
-bool lcMesh::MinIntersectDist(const lcVector3& Start, const lcVector3& End, float& MinDist, lcVector3& HitPlane)
+bool lcMesh::MinIntersectDist(const lcVector3& Start, const lcVector3& End, float& MinDist, lcVector3& HitPlane, lcMeshRayHit* RayHit)
 {
 	if (mIndexType == GL_UNSIGNED_SHORT)
-		return MinIntersectDist<GLushort>(Start, End, MinDist, HitPlane);
+		return MinIntersectDist<GLushort>(Start, End, MinDist, HitPlane, RayHit);
 	else
-		return MinIntersectDist<GLuint>(Start, End, MinDist, HitPlane);
+		return MinIntersectDist<GLuint>(Start, End, MinDist, HitPlane, RayHit);
 }
 
 template<typename IndexType>
@@ -470,6 +492,29 @@ bool lcMesh::FileLoad(lcMemFile& File)
 		}
 	}
 
+	quint32 ConnectionCount;
+
+	if (!File.ReadU32(&ConnectionCount, 1))
+		return false;
+
+	mConnections.reserve(ConnectionCount);
+
+	for (quint32 ConnectionIndex = 0; ConnectionIndex < ConnectionCount; ConnectionIndex++)
+	{
+		lcPartConnection Connection;
+		quint8 Type, Gender;
+
+		if (!File.ReadU8(&Type, 1) || !File.ReadU8(&Gender, 1))
+			return false;
+
+		Connection.Type = static_cast<lcPartConnectionType>(Type);
+		Connection.Gender = static_cast<lcPartConnectionGender>(Gender);
+		Connection.Start = File.ReadVector3();
+		Connection.End = File.ReadVector3();
+		Connection.Tangent = File.ReadVector3();
+		mConnections.emplace_back(Connection);
+	}
+
 	File.ReadBuffer(mVertexData, mNumVertices * sizeof(lcVertex) + mNumTexturedVertices * sizeof(lcVertexTextured) + mConditionalVertexCount * sizeof(lcVertexConditional));
 
 	if (mIndexType == GL_UNSIGNED_SHORT)
@@ -522,6 +567,17 @@ bool lcMesh::FileSave(lcMemFile& File)
 			else
 				File.WriteU16(0);
 		}
+	}
+
+	File.WriteU32(static_cast<quint32>(mConnections.size()));
+
+	for (const lcPartConnection& Connection : mConnections)
+	{
+		File.WriteU8(static_cast<quint8>(Connection.Type));
+		File.WriteU8(static_cast<quint8>(Connection.Gender));
+		File.WriteVector3(Connection.Start);
+		File.WriteVector3(Connection.End);
+		File.WriteVector3(Connection.Tangent);
 	}
 
 	File.WriteBuffer(mVertexData, mNumVertices * sizeof(lcVertex) + mNumTexturedVertices * sizeof(lcVertexTextured) + mConditionalVertexCount * sizeof(lcVertexConditional));

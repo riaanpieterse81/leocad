@@ -877,6 +877,9 @@ void lcView::OnDraw()
 	
 	mModel->GetScene(mScene.get(), mCamera, Preferences.mHighlightNewParts, Preferences.mFadeSteps);
 
+	if (DrawInterface && mAlignPreviewValid && mAlignPiece)
+		mAlignPiece->mPieceInfo->AddRenderMeshes(mScene.get(), mAlignPreviewTransform, mAlignPiece->GetColorIndex(), lcRenderMeshState::Preview, false);
+
 	if (DrawInterface)
 		mScene->SetPreTranslucentCallback([this]() { DrawGrid(); });
 
@@ -966,6 +969,14 @@ void lcView::OnDraw()
 
 	if (DrawInterface)
 		mScene->DrawInterfaceObjects(mContext);
+
+	if (DrawInterface && gMainWindow->GetTool() == lcTool::Align)
+		DrawAlignOverlay();
+
+#ifndef QT_NO_DEBUG
+	if (DrawInterface)
+		DrawDebugRayHit();
+#endif
 
 	if (DrawOverlays)
 		DrawAxes();
@@ -1640,6 +1651,491 @@ void lcView::DrawGrid()
 	}
 }
 
+void lcView::ResetAlignTool()
+{
+	mAlignToolState = lcAlignToolState::Inactive;
+	mAlignPiece = nullptr;
+	mAlignHoverPiece = nullptr;
+	mAlignHoverValid = false;
+	mAlignPreviewValid = false;
+	mAlignPositionOnly = false;
+	mAlignFlip = false;
+	mAlignRollDegrees = 0.0f;
+	mAlignConnectionVertices.clear();
+}
+
+void lcView::UpdateAlignStatus() const
+{
+	if (!gMainWindow)
+		return;
+
+	if (mAlignToolState == lcAlignToolState::ChooseSource)
+	{
+		gMainWindow->SetStatusBarMessage(tr("Align: click a source anchor | Right-drag: orbit | Esc: cancel"));
+		return;
+	}
+
+	if (mAlignToolState != lcAlignToolState::ChooseTarget)
+		return;
+
+	float RollStep = gMainWindow->GetAngleSnap();
+
+	if (RollStep <= 0.0f)
+		RollStep = 15.0f;
+
+	const QString PositionMode = mAlignPositionOnly ? tr("position only") : tr("oriented");
+	const QString FlipMode = mAlignFlip ? tr("flipped") : tr("normal");
+	gMainWindow->SetStatusBarMessage(tr("Align: hover and click a target | P: %1 | F: %2 | R: %3° (step %4°) | Esc: cancel")
+		.arg(PositionMode, FlipMode, QString::number(mAlignRollDegrees), QString::number(RollStep)));
+}
+
+void lcView::UpdateAlignHover()
+{
+	mAlignHoverPiece = nullptr;
+	mAlignHoverValid = false;
+	mAlignPreviewValid = false;
+	mAlignConnectionVertices.clear();
+
+	if (gMainWindow->GetTool() != lcTool::Align)
+	{
+		ResetAlignTool();
+		return;
+	}
+
+	lcModel* ActiveModel = GetActiveModel();
+
+	if (mAlignToolState == lcAlignToolState::Inactive)
+	{
+		lcObject* Focus = ActiveModel ? ActiveModel->GetFocusObject() : nullptr;
+
+		if (!Focus || !Focus->IsPiece() || !Focus->IsSelected())
+			return;
+
+		mAlignPiece = static_cast<lcPiece*>(Focus);
+		mAlignToolState = lcAlignToolState::ChooseSource;
+		UpdateAlignStatus();
+	}
+
+	if (!mAlignPiece || !mAlignPiece->IsSelected())
+	{
+		ResetAlignTool();
+		return;
+	}
+
+	const lcObjectRayTest ObjectRayTest = RayTest(true, mAlignToolState == lcAlignToolState::ChooseTarget);
+	const lcMeshRayHit& MeshRayHit = ObjectRayTest.PieceInfoRayTest.MeshRayHit;
+	lcObject* HitObject = ObjectRayTest.ObjectSection.Object;
+
+	if (!HitObject || !HitObject->IsPiece() || !MeshRayHit.HasIntersection)
+		return;
+
+	mAlignHoverPiece = static_cast<lcPiece*>(HitObject);
+
+	if ((mAlignToolState == lcAlignToolState::ChooseSource && mAlignHoverPiece != mAlignPiece) ||
+		(mAlignToolState == lcAlignToolState::ChooseTarget && mAlignHoverPiece == mAlignPiece))
+	{
+		mAlignHoverPiece = nullptr;
+		return;
+	}
+
+	lcMatrix44 Transform = ObjectRayTest.PieceInfoRayTest.Transform;
+
+	if (mActiveSubmodelInstance)
+		Transform = lcMul(Transform, mActiveSubmodelTransform);
+
+	lcAlignAnchor SurfaceAnchor;
+	SurfaceAnchor.Type = lcAlignAnchorType::Surface;
+	SurfaceAnchor.Orientation = lcAlignAnchorOrientation::Plane;
+	SurfaceAnchor.Position = MeshRayHit.Position;
+	SurfaceAnchor.Normal = MeshRayHit.Normal;
+	SurfaceAnchor.Tangent = MeshRayHit.Vertices[1] - MeshRayHit.Vertices[0];
+	mAlignHoverAnchor = lcTransformAlignAnchor(SurfaceAnchor, Transform);
+	mAlignHoverValid = true;
+
+	constexpr float CandidateSnapDistance = 16.0f;
+	constexpr float CandidateSnapDistanceSquared = CandidateSnapDistance * CandidateSnapDistance;
+	float ClosestDistanceSquared = CandidateSnapDistanceSquared;
+	int BestPriority = 0;
+
+	auto TestCandidate = [this, &Transform, &ClosestDistanceSquared, &BestPriority](const lcAlignAnchor& LocalAnchor, int Priority)
+	{
+		const lcAlignAnchor Candidate = lcTransformAlignAnchor(LocalAnchor, Transform);
+		const lcVector3 ScreenPosition = ProjectPoint(Candidate.Position);
+		const float DeltaX = ScreenPosition.x - mMouseX;
+		const float DeltaY = ScreenPosition.y - mMouseY;
+		const float DistanceSquared = DeltaX * DeltaX + DeltaY * DeltaY;
+
+		if (DistanceSquared >= CandidateSnapDistanceSquared || Priority < BestPriority || (Priority == BestPriority && DistanceSquared >= ClosestDistanceSquared))
+			return;
+
+		if (mAlignToolState == lcAlignToolState::ChooseTarget && mAlignSourceAnchor.Type == lcAlignAnchorType::Connection && Candidate.Type == lcAlignAnchorType::Connection)
+		{
+			if (mAlignSourceAnchor.ConnectionType != Candidate.ConnectionType || mAlignSourceAnchor.ConnectionGender == Candidate.ConnectionGender)
+				return;
+		}
+
+		BestPriority = Priority;
+		ClosestDistanceSquared = DistanceSquared;
+		mAlignHoverAnchor = Candidate;
+	};
+
+	for (int VertexIndex = 0; VertexIndex < 3; VertexIndex++)
+	{
+		lcAlignAnchor VertexAnchor = SurfaceAnchor;
+		VertexAnchor.Type = lcAlignAnchorType::Vertex;
+		VertexAnchor.Position = MeshRayHit.Vertices[VertexIndex];
+		TestCandidate(VertexAnchor, 3);
+	}
+
+	for (int EdgeIndex = 0; EdgeIndex < 3; EdgeIndex++)
+	{
+		lcAlignAnchor EdgeAnchor = SurfaceAnchor;
+		EdgeAnchor.Type = lcAlignAnchorType::EdgeMidpoint;
+		EdgeAnchor.Position = (MeshRayHit.Vertices[EdgeIndex] + MeshRayHit.Vertices[(EdgeIndex + 1) % 3]) * 0.5f;
+		TestCandidate(EdgeAnchor, 3);
+	}
+
+	if (ObjectRayTest.PieceInfoRayTest.Info && ObjectRayTest.PieceInfoRayTest.Info->GetMesh())
+	{
+		const lcMesh* Mesh = ObjectRayTest.PieceInfoRayTest.Info->GetMesh();
+		std::vector<lcAlignAnchor> MeshAnchors;
+		lcAddMeshAlignAnchors(*Mesh, MeshAnchors);
+
+		for (const lcAlignAnchor& Anchor : MeshAnchors)
+		{
+			const int Priority = Anchor.Type == lcAlignAnchorType::Connection ? 5 : 2;
+			TestCandidate(Anchor, Priority);
+		}
+
+		mAlignConnectionVertices.reserve(Mesh->mConnections.size() * 2);
+
+		for (const lcPartConnection& Connection : Mesh->mConnections)
+		{
+			mAlignConnectionVertices.emplace_back(lcMul31(Connection.Start, Transform));
+			mAlignConnectionVertices.emplace_back(lcMul31(Connection.End, Transform));
+		}
+	}
+
+	UpdateAlignPreviewTransform();
+}
+
+bool lcView::UpdateAlignPreviewTransform()
+{
+	mAlignPreviewValid = false;
+
+	if (mAlignToolState != lcAlignToolState::ChooseTarget || !mAlignPiece || !mAlignHoverValid)
+		return false;
+
+	lcMatrix44 PieceDisplayTransform = mAlignPiece->mModelWorld;
+
+	if (mActiveSubmodelInstance)
+		PieceDisplayTransform = lcMul(PieceDisplayTransform, mActiveSubmodelTransform);
+
+	lcAlignAnchor TargetAnchor = mAlignHoverAnchor;
+
+	if (mAlignFlip && TargetAnchor.Orientation != lcAlignAnchorOrientation::Point)
+		TargetAnchor.Normal = -TargetAnchor.Normal;
+
+	const bool AlignOrientation = !mAlignPositionOnly && mAlignSourceAnchor.Orientation != lcAlignAnchorOrientation::Point && TargetAnchor.Orientation != lcAlignAnchorOrientation::Point;
+
+	if (!lcCalculateAlignTransform(PieceDisplayTransform, mAlignSourceAnchor, TargetAnchor, AlignOrientation, mAlignRollDegrees, mAlignPreviewTransform))
+		return false;
+
+	mAlignPreviewValid = true;
+	return true;
+}
+
+void lcView::DrawAlignOverlay() const
+{
+	if (!mAlignHoverValid && mAlignToolState != lcAlignToolState::ChooseTarget)
+		return;
+
+	struct lcAlignOverlayVertex
+	{
+		lcVector3 Position;
+		quint32 Color;
+	};
+
+	std::vector<lcAlignOverlayVertex> Vertices;
+	Vertices.reserve(16);
+
+	auto AddAnchor = [&Vertices](const lcAlignAnchor& Anchor, quint32 Color)
+	{
+		constexpr float PointRadius = 2.0f;
+		constexpr float DirectionLength = 10.0f;
+		Vertices.emplace_back(lcAlignOverlayVertex{ Anchor.Position - lcVector3(PointRadius, 0.0f, 0.0f), Color });
+		Vertices.emplace_back(lcAlignOverlayVertex{ Anchor.Position + lcVector3(PointRadius, 0.0f, 0.0f), Color });
+		Vertices.emplace_back(lcAlignOverlayVertex{ Anchor.Position - lcVector3(0.0f, PointRadius, 0.0f), Color });
+		Vertices.emplace_back(lcAlignOverlayVertex{ Anchor.Position + lcVector3(0.0f, PointRadius, 0.0f), Color });
+		Vertices.emplace_back(lcAlignOverlayVertex{ Anchor.Position - lcVector3(0.0f, 0.0f, PointRadius), Color });
+		Vertices.emplace_back(lcAlignOverlayVertex{ Anchor.Position + lcVector3(0.0f, 0.0f, PointRadius), Color });
+
+		if (Anchor.Orientation != lcAlignAnchorOrientation::Point)
+		{
+			Vertices.emplace_back(lcAlignOverlayVertex{ Anchor.Position, Color });
+			Vertices.emplace_back(lcAlignOverlayVertex{ Anchor.Position + Anchor.Normal * DirectionLength, Color });
+		}
+	};
+
+	if (mAlignToolState == lcAlignToolState::ChooseTarget)
+		AddAnchor(mAlignSourceDisplayAnchor, LC_RGBA(255, 190, 40, 255));
+
+	if (mAlignHoverValid)
+		AddAnchor(mAlignHoverAnchor, mAlignToolState == lcAlignToolState::ChooseSource ? LC_RGBA(255, 220, 0, 255) : LC_RGBA(0, 220, 255, 255));
+
+	mContext->SetWorldMatrix(lcMatrix44Identity());
+	mContext->SetViewMatrix(mCamera->mWorldView);
+	mContext->SetProjectionMatrix(GetProjectionMatrix());
+	mContext->EnableDepthTest(false);
+
+	if (!Vertices.empty())
+	{
+		mContext->SetLineWidth(3.0f);
+		mContext->SetMaterial(lcMaterialType::UnlitVertexColor);
+		mContext->SetVertexBufferPointer(Vertices.data());
+		mContext->SetVertexFormat(0, 3, 0, 0, 4, false);
+		mContext->DrawPrimitives(GL_LINES, 0, static_cast<int>(Vertices.size()));
+	}
+
+	if (!mAlignConnectionVertices.empty())
+	{
+		mContext->SetMaterial(lcMaterialType::UnlitColor);
+		mContext->SetColor(0.2f, 1.0f, 0.2f, 1.0f);
+		mContext->SetLineWidth(4.0f);
+		mContext->SetVertexBufferPointer(mAlignConnectionVertices.data());
+		mContext->SetVertexFormatPosition(3);
+		mContext->DrawPrimitives(GL_LINES, 0, static_cast<int>(mAlignConnectionVertices.size()));
+	}
+
+	mContext->EnableDepthTest(true);
+}
+
+void lcView::AlignToolClicked()
+{
+	if (!mAlignHoverValid || !mAlignPiece)
+		return;
+
+	lcMatrix44 PieceDisplayTransform = mAlignPiece->mModelWorld;
+
+	if (mActiveSubmodelInstance)
+		PieceDisplayTransform = lcMul(PieceDisplayTransform, mActiveSubmodelTransform);
+
+	if (mAlignToolState == lcAlignToolState::ChooseSource)
+	{
+		mAlignSourceAnchor = lcTransformAlignAnchor(mAlignHoverAnchor, lcMatrix44AffineInverse(PieceDisplayTransform));
+		mAlignSourceDisplayAnchor = mAlignHoverAnchor;
+		mAlignToolState = lcAlignToolState::ChooseTarget;
+		mAlignHoverValid = false;
+		mAlignPreviewValid = false;
+		mAlignConnectionVertices.clear();
+		UpdateAlignStatus();
+		Redraw();
+		return;
+	}
+
+	if (mAlignToolState != lcAlignToolState::ChooseTarget)
+		return;
+
+	if (!mAlignPreviewValid && !UpdateAlignPreviewTransform())
+		return;
+
+	lcMatrix44 ResultTransform = mAlignPreviewTransform;
+
+	if (mActiveSubmodelInstance)
+		ResultTransform = lcMul(mAlignPreviewTransform, lcMatrix44AffineInverse(mActiveSubmodelTransform));
+
+	GetActiveModel()->AlignPiece(mAlignPiece, ResultTransform);
+	ResetAlignTool();
+	gMainWindow->SetTool(lcTool::Select);
+}
+
+bool lcView::IsAlignKey(int Key) const
+{
+	if (gMainWindow->GetTool() != lcTool::Align || mAlignToolState != lcAlignToolState::ChooseTarget)
+		return false;
+
+	return Key == Qt::Key_P || Key == Qt::Key_F || Key == Qt::Key_R;
+}
+
+bool lcView::HandleAlignKey(int Key)
+{
+	if (!IsAlignKey(Key))
+		return false;
+
+	switch (Key)
+	{
+	case Qt::Key_P:
+		mAlignPositionOnly = !mAlignPositionOnly;
+		break;
+
+	case Qt::Key_F:
+		mAlignFlip = !mAlignFlip;
+		break;
+
+	case Qt::Key_R:
+		{
+			float RollStep = gMainWindow->GetAngleSnap();
+
+			if (RollStep <= 0.0f)
+				RollStep = 15.0f;
+
+			mAlignRollDegrees = fmodf(mAlignRollDegrees + RollStep, 360.0f);
+		}
+		break;
+
+	default:
+		break;
+	}
+
+	UpdateAlignHover();
+	UpdateAlignStatus();
+	Redraw();
+	return true;
+}
+
+#ifndef QT_NO_DEBUG
+void lcView::UpdateDebugRayHit()
+{
+	mDebugRayHitValid = false;
+	mDebugRayHitSnap = lcDebugRayHitSnap::None;
+	mDebugConnectionVertices.clear();
+
+	if (gMainWindow->GetTool() != lcTool::Select)
+		return;
+
+	const lcObjectRayTest ObjectRayTest = RayTest(true, false);
+	const lcMeshRayHit& MeshRayHit = ObjectRayTest.PieceInfoRayTest.MeshRayHit;
+
+	if (!ObjectRayTest.ObjectSection.Object || !MeshRayHit.HasIntersection)
+		return;
+
+	lcMatrix44 Transform = ObjectRayTest.PieceInfoRayTest.Transform;
+
+	if (mActiveSubmodelInstance)
+		Transform = lcMul(Transform, mActiveSubmodelTransform);
+
+	if (ObjectRayTest.PieceInfoRayTest.Info && ObjectRayTest.PieceInfoRayTest.Info->GetMesh())
+	{
+		const std::vector<lcPartConnection>& Connections = ObjectRayTest.PieceInfoRayTest.Info->GetMesh()->mConnections;
+		mDebugConnectionVertices.reserve(Connections.size() * 2);
+
+		for (const lcPartConnection& Connection : Connections)
+		{
+			mDebugConnectionVertices.emplace_back(lcMul31(Connection.Start, Transform));
+			mDebugConnectionVertices.emplace_back(lcMul31(Connection.End, Transform));
+		}
+	}
+
+	mDebugRayHitPosition = lcMul31(MeshRayHit.Position, Transform);
+
+	for (int VertexIndex = 0; VertexIndex < 3; VertexIndex++)
+		mDebugRayHitVertices[VertexIndex] = lcMul31(MeshRayHit.Vertices[VertexIndex], Transform);
+
+	constexpr float CandidateSnapDistance = 16.0f;
+	float ClosestCandidateDistanceSquared = CandidateSnapDistance * CandidateSnapDistance;
+
+	auto TestCandidate = [this, &ClosestCandidateDistanceSquared](const lcVector3& CandidatePosition, lcDebugRayHitSnap SnapType)
+	{
+		const lcVector3 ScreenPosition = ProjectPoint(CandidatePosition);
+		const float DeltaX = ScreenPosition.x - mMouseX;
+		const float DeltaY = ScreenPosition.y - mMouseY;
+		const float DistanceSquared = DeltaX * DeltaX + DeltaY * DeltaY;
+
+		if (DistanceSquared < ClosestCandidateDistanceSquared)
+		{
+			ClosestCandidateDistanceSquared = DistanceSquared;
+			mDebugRayHitPosition = CandidatePosition;
+			mDebugRayHitSnap = SnapType;
+		}
+	};
+
+	for (int VertexIndex = 0; VertexIndex < 3; VertexIndex++)
+		TestCandidate(mDebugRayHitVertices[VertexIndex], lcDebugRayHitSnap::Vertex);
+
+	for (int EdgeIndex = 0; EdgeIndex < 3; EdgeIndex++)
+	{
+		const int NextVertexIndex = (EdgeIndex + 1) % 3;
+		const lcVector3 EdgeMidpoint = (mDebugRayHitVertices[EdgeIndex] + mDebugRayHitVertices[NextVertexIndex]) * 0.5f;
+		TestCandidate(EdgeMidpoint, lcDebugRayHitSnap::EdgeMidpoint);
+	}
+
+	const lcVector3 TriangleNormal = lcCross(mDebugRayHitVertices[1] - mDebugRayHitVertices[0], mDebugRayHitVertices[2] - mDebugRayHitVertices[0]);
+	const float NormalLengthSquared = TriangleNormal.LengthSquared();
+
+	if (NormalLengthSquared <= 0.0f)
+		return;
+
+	mDebugRayHitNormal = TriangleNormal / sqrtf(NormalLengthSquared);
+	mDebugRayHitValid = true;
+}
+
+void lcView::DrawDebugRayHit() const
+{
+	if (!mDebugRayHitValid)
+		return;
+
+	struct lcDebugRayHitVertex
+	{
+		lcVector3 Position;
+		quint32 Color;
+	};
+
+	const quint32 TriangleColor = LC_RGBA(0, 220, 255, 255);
+	const quint32 NormalColor = LC_RGBA(255, 64, 192, 255);
+	quint32 PointColor;
+
+	switch (mDebugRayHitSnap)
+	{
+	case lcDebugRayHitSnap::None:
+		PointColor = LC_RGBA(255, 255, 255, 255);
+		break;
+
+	case lcDebugRayHitSnap::Vertex:
+		PointColor = LC_RGBA(255, 220, 0, 255);
+		break;
+
+	case lcDebugRayHitSnap::EdgeMidpoint:
+		PointColor = LC_RGBA(255, 128, 0, 255);
+		break;
+	}
+	constexpr float NormalLength = 10.0f;
+	constexpr float PointRadius = 1.5f;
+
+	const lcDebugRayHitVertex Vertices[] =
+	{
+		{ mDebugRayHitVertices[0], TriangleColor }, { mDebugRayHitVertices[1], TriangleColor },
+		{ mDebugRayHitVertices[1], TriangleColor }, { mDebugRayHitVertices[2], TriangleColor },
+		{ mDebugRayHitVertices[2], TriangleColor }, { mDebugRayHitVertices[0], TriangleColor },
+		{ mDebugRayHitPosition, NormalColor }, { mDebugRayHitPosition + mDebugRayHitNormal * NormalLength, NormalColor },
+		{ mDebugRayHitPosition - lcVector3(PointRadius, 0.0f, 0.0f), PointColor }, { mDebugRayHitPosition + lcVector3(PointRadius, 0.0f, 0.0f), PointColor },
+		{ mDebugRayHitPosition - lcVector3(0.0f, PointRadius, 0.0f), PointColor }, { mDebugRayHitPosition + lcVector3(0.0f, PointRadius, 0.0f), PointColor },
+		{ mDebugRayHitPosition - lcVector3(0.0f, 0.0f, PointRadius), PointColor }, { mDebugRayHitPosition + lcVector3(0.0f, 0.0f, PointRadius), PointColor }
+	};
+
+	mContext->SetWorldMatrix(lcMatrix44Identity());
+	mContext->SetViewMatrix(mCamera->mWorldView);
+	mContext->SetProjectionMatrix(GetProjectionMatrix());
+	mContext->SetLineWidth(2.0f);
+	mContext->SetMaterial(lcMaterialType::UnlitVertexColor);
+	mContext->SetVertexBufferPointer(Vertices);
+	mContext->SetVertexFormat(0, 3, 0, 0, 4, false);
+	mContext->EnableDepthTest(false);
+	mContext->DrawPrimitives(GL_LINES, 0, sizeof(Vertices) / sizeof(Vertices[0]));
+
+	if (!mDebugConnectionVertices.empty())
+	{
+		mContext->SetMaterial(lcMaterialType::UnlitColor);
+		mContext->SetColor(0.2f, 1.0f, 0.2f, 1.0f);
+		mContext->SetLineWidth(4.0f);
+		mContext->SetVertexBufferPointer(mDebugConnectionVertices.data());
+		mContext->SetVertexFormatPosition(3);
+		mContext->DrawPrimitives(GL_LINES, 0, static_cast<int>(mDebugConnectionVertices.size()));
+	}
+
+	mContext->EnableDepthTest(true);
+}
+#endif
+
 lcTrackTool lcView::GetOverrideTrackTool(Qt::MouseButton Button) const
 {
 	if (mTrackToolFromOverlay)
@@ -1661,6 +2157,7 @@ lcTrackTool lcView::GetOverrideTrackTool(Qt::MouseButton Button) const
 	    lcTrackTool::Select,           // lcTool::Select
 	    lcTrackTool::MoveXYZ,          // lcTool::Move
 	    lcTrackTool::RotateXYZ,        // lcTool::Rotate
+	    lcTrackTool::Select,           // lcTool::Align
 	    lcTrackTool::Eraser,           // lcTool::Eraser
 	    lcTrackTool::Paint,            // lcTool::Paint
 	    lcTrackTool::ColorPicker,      // lcTool::ColorPicker
@@ -2158,6 +2655,10 @@ void lcView::UpdateTrackTool()
 		}
 		break;
 
+	case lcTool::Align:
+		NewTrackTool = lcTrackTool::Select;
+		break;
+
 	case lcTool::Eraser:
 		NewTrackTool = lcTrackTool::Eraser;
 		break;
@@ -2355,6 +2856,9 @@ void lcView::StartTracking(lcTrackButton TrackButton)
 			ActiveModel->BeginMouseTool(Tool, this);
 			break;
 
+		case lcTool::Align:
+			break;
+
 		case lcTool::Eraser:
 		case lcTool::Paint:
 		case lcTool::ColorPicker:
@@ -2418,6 +2922,9 @@ void lcView::StopTracking(bool Accept)
 		ActiveModel->EndMouseTool(Tool, this, Accept);
 		break;
 
+	case lcTool::Align:
+		break;
+
 	case lcTool::Eraser:
 	case lcTool::Paint:
 	case lcTool::ColorPicker:
@@ -2472,6 +2979,14 @@ void lcView::StopTracking(bool Accept)
 
 void lcView::CancelTrackingOrClearSelectionAction()
 {
+	if (gMainWindow->GetTool() == lcTool::Align)
+	{
+		ResetAlignTool();
+		gMainWindow->SetTool(lcTool::Select);
+		gMainWindow->UpdateSelectedObjects(false);
+		return;
+	}
+
 	if (mTrackButton != lcTrackButton::None)
 		StopTracking(false);
 	else
@@ -2486,6 +3001,16 @@ void lcView::OnButtonDown(lcTrackButton TrackButton)
 {
 	lcModel* ActiveModel = GetActiveModel();
 	mToolClicked = false;
+
+	if (gMainWindow->GetTool() == lcTool::Align)
+	{
+		if (TrackButton == lcTrackButton::Left)
+		{
+			AlignToolClicked();
+			mToolClicked = true;
+			return;
+		}
+	}
 
 	auto AddLight = [this, ActiveModel](lcLightType LightType)
 	{
@@ -2806,6 +3331,22 @@ void lcView::OnMouseMove()
 
 	if (!ActiveModel)
 		return;
+
+	if (mTrackButton == lcTrackButton::None)
+	{
+		UpdateAlignHover();
+
+		if (gMainWindow->GetTool() == lcTool::Align)
+			Redraw();
+	}
+
+#ifndef QT_NO_DEBUG
+	if (mTrackButton == lcTrackButton::None)
+	{
+		UpdateDebugRayHit();
+		Redraw();
+	}
+#endif
 
 	if (mTrackButton == lcTrackButton::None)
 	{

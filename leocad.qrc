@@ -1,5 +1,6 @@
 <RCC>
     <qresource prefix="/">
+		<file>resources/action_align.svg</file>
         <file>resources/action_arealight_16.png</file>
         <file>resources/action_delete_16.png</file>
         <file>resources/action_insert_16.png</file>

@@ -49,6 +49,38 @@ struct lcMeshLod
 	int NumSections = 0;
 };
 
+struct lcMeshRayHit
+{
+	float Distance = FLT_MAX;
+	lcVector3 Position;
+	lcVector3 Normal;
+	lcVector3 Vertices[3];
+	int SectionIndex = -1;
+	int TriangleIndex = -1;
+	bool HasIntersection = false;
+};
+
+enum class lcPartConnectionType : quint8
+{
+	Axle,
+	Pin
+};
+
+enum class lcPartConnectionGender : quint8
+{
+	Male,
+	Female
+};
+
+struct lcPartConnection
+{
+	lcPartConnectionType Type;
+	lcPartConnectionGender Gender;
+	lcVector3 Start;
+	lcVector3 End;
+	lcVector3 Tangent;
+};
+
 enum
 {
 	LC_MESH_LOD_HIGH,
@@ -95,8 +127,8 @@ public:
 	void ExportWavefrontIndices(lcFile& File, int DefaultColorIndex, int VertexOffset);
 
 	template<typename IndexType>
-	bool MinIntersectDist(const lcVector3& Start, const lcVector3& End, float& MinDist, lcVector3& HitPlane);
-	bool MinIntersectDist(const lcVector3& Start, const lcVector3& End, float& MinDist, lcVector3& HitPlane);
+	bool MinIntersectDist(const lcVector3& Start, const lcVector3& End, float& MinDist, lcVector3& HitPlane, lcMeshRayHit* RayHit);
+	bool MinIntersectDist(const lcVector3& Start, const lcVector3& End, float& MinDist, lcVector3& HitPlane, lcMeshRayHit* RayHit = nullptr);
 
 	template<typename IndexType>
 	bool IntersectsPlanes(const lcVector4 (&Planes)[6]);
@@ -120,6 +152,7 @@ public:
 	}
 
 	lcMeshLod mLods[LC_NUM_MESH_LODS];
+	std::vector<lcPartConnection> mConnections;
 	lcBoundingBox mBoundingBox;
 	float mRadius = 0.0f;
 	lcMeshFlags mFlags;

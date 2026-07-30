@@ -3701,6 +3701,26 @@ void lcModel::RotateSelectedObjects(const lcVector3& Angles, bool Relative, bool
 	gMainWindow->UpdateSelectedObjects(false);
 }
 
+void lcModel::AlignPiece(lcPiece* Piece, const lcMatrix44& Transform)
+{
+	if (!Piece)
+		return;
+
+	BeginHistorySequence();
+	BeginEditHistory(lcModelHistoryEditMerge::None);
+
+	Piece->SetPosition(Transform.GetTranslation(), mCurrentStep, gMainWindow->GetAddKeys());
+	Piece->SetRotation(lcMatrix33(Transform), mCurrentStep, gMainWindow->GetAddKeys());
+	Piece->UpdatePosition(mCurrentStep);
+
+	EndEditHistory();
+	EndHistorySequence(tr("Align"));
+	RemoveFirstUndoIfUnchanged();
+
+	UpdateAllViews();
+	gMainWindow->UpdateSelectedObjects(false);
+}
+
 void lcModel::ScaleSelectedPieces(const float Scale)
 {
 	if (Scale < 0.001f)
@@ -4874,6 +4894,9 @@ void lcModel::BeginMouseTool(lcTool Tool, lcView* View)
 			BeginEditHistory(lcModelHistoryEditMerge::None);
 			break;
 
+		case lcTool::Align:
+			break;
+
 		case lcTool::Eraser:
 		case lcTool::Paint:
 		case lcTool::ColorPicker:
@@ -4930,6 +4953,9 @@ void lcModel::EndMouseTool(lcTool Tool, lcView* View, bool Accept)
 	case lcTool::Rotate:
 		EndEditHistory();
 		EndHistorySequence(tr("Rotate"));
+		break;
+
+	case lcTool::Align:
 		break;
 
 	case lcTool::Eraser:

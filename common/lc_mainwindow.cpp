@@ -213,6 +213,8 @@ void lcMainWindow::CreateActions()
 	EditActionRotateIcon.addFile(":/resources/action_rotate_16.png");
 	mActions[LC_EDIT_ACTION_ROTATE]->setIcon(EditActionRotateIcon);
 
+	mActions[LC_EDIT_ACTION_ALIGN]->setIcon(QIcon(":/resources/action_align.svg"));
+
 	QIcon EditActionDeleteIcon;
 	EditActionDeleteIcon.addFile(":/resources/action_delete.png");
 	EditActionDeleteIcon.addFile(":/resources/action_delete_16.png");
@@ -421,6 +423,7 @@ void lcMainWindow::CreateMenus()
 	mToolsMenu->addAction(mActions[LC_EDIT_ACTION_SELECT]);
 	mToolsMenu->addAction(mActions[LC_EDIT_ACTION_MOVE]);
 	mToolsMenu->addAction(mActions[LC_EDIT_ACTION_ROTATE]);
+	mToolsMenu->addAction(mActions[LC_EDIT_ACTION_ALIGN]);
 	mToolsMenu->addAction(mActions[LC_EDIT_ACTION_DELETE]);
 	mToolsMenu->addAction(mActions[LC_EDIT_ACTION_PAINT]);
 	mToolsMenu->addAction(mActions[LC_EDIT_ACTION_COLOR_PICKER]);
@@ -669,6 +672,7 @@ void lcMainWindow::CreateToolBars()
 	mToolsToolBar->addAction(mActions[LC_EDIT_ACTION_SELECT]);
 	mToolsToolBar->addAction(mActions[LC_EDIT_ACTION_MOVE]);
 	mToolsToolBar->addAction(mActions[LC_EDIT_ACTION_ROTATE]);
+	mToolsToolBar->addAction(mActions[LC_EDIT_ACTION_ALIGN]);
 	mToolsToolBar->addAction(mActions[LC_EDIT_ACTION_DELETE]);
 	mToolsToolBar->addAction(mActions[LC_EDIT_ACTION_PAINT]);
 	mToolsToolBar->addAction(mActions[LC_EDIT_ACTION_COLOR_PICKER]);
@@ -2131,6 +2135,12 @@ void lcMainWindow::UpdateSelectedObjects(bool SelectionChanged)
 	mStatusPositionLabel->setText(Label);
 }
 
+void lcMainWindow::SetStatusBarMessage(const QString& Message)
+{
+	if (mStatusBarLabel)
+		mStatusBarLabel->setText(Message);
+}
+
 void lcMainWindow::UpdateTimeline(bool Clear, bool UpdateItems)
 {
 	mTimelineWidget->Update(Clear, UpdateItems);
@@ -3522,6 +3532,10 @@ void lcMainWindow::HandleCommand(lcCommandId CommandId)
 
 	case LC_EDIT_ACTION_ROTATE:
 		SetTool(lcTool::Rotate);
+		break;
+
+	case LC_EDIT_ACTION_ALIGN:
+		SetTool(lcTool::Align);
 		break;
 
 	case LC_EDIT_ACTION_DELETE:

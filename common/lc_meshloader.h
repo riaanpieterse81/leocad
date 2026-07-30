@@ -154,6 +154,7 @@ public:
 		for (lcMeshLoaderTypeData& Data : mData)
 			Data.Clear();
 
+		mConnections.clear();
 		mHasTextures = false;
 		mHasStyleStud = false;
 	}
@@ -168,11 +169,13 @@ public:
 	void AddIndices(lcMeshDataType MeshDataType, lcMeshPrimitiveType PrimitiveType, quint32 ColorCode, size_t IndexCount, quint32** IndexBuffer);
 	void AddMeshData(const lcLibraryMeshData& Data, const lcMatrix44& Transform, quint32 CurrentColorCode, bool InvertWinding, bool InvertNormals, lcMeshLoaderTextureMap* TextureMap, lcMeshDataType OverrideDestIndex);
 	void AddMeshDataNoDuplicateCheck(const lcLibraryMeshData& Data, const lcMatrix44& Transform, quint32 CurrentColorCode, bool InvertWinding, bool InvertNormals, lcMeshLoaderTextureMap* TextureMap, lcMeshDataType OverrideDestIndex);
+	void AddConnection(lcPartConnectionType Type, lcPartConnectionGender Gender, const lcVector3& Start, const lcVector3& End, const lcVector3& Tangent);
 
 	lcMeshLoaderMaterial* GetMaterial(quint32 ColorCode);
 	lcMeshLoaderMaterial* GetTexturedMaterial(quint32 ColorCode, const lcMeshLoaderTextureParams& TextureMap);
 
 	std::array<lcMeshLoaderTypeData, LC_NUM_MESHDATA_TYPES> mData;
+	std::vector<lcPartConnection> mConnections;
 	bool mHasTextures;
 	bool mHasStyleStud;
 

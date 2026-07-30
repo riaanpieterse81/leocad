@@ -173,6 +173,7 @@ SOURCES += \
 	common/camera.cpp \
 	common/group.cpp \
 	common/image.cpp \
+	common/lc_align.cpp \
 	common/lc_modelhistory.cpp \
 	common/light.cpp \
 	common/minifig.cpp \
@@ -251,6 +252,7 @@ HEADERS += \
 	common/camera.h \
 	common/group.h \
 	common/image.h \
+	common/lc_align.h \
 	common/lc_modelhistory.h \
 	common/light.h \
 	common/minifig.h \

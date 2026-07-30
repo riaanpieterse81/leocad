@@ -89,6 +89,17 @@ void lcViewWidget::paintGL()
 
 bool lcViewWidget::event(QEvent* Event)
 {
+	if (Event->type() == QEvent::ShortcutOverride)
+	{
+		QKeyEvent* KeyEvent = static_cast<QKeyEvent*>(Event);
+
+		if (mView->IsAlignKey(KeyEvent->key()))
+		{
+			Event->accept();
+			return true;
+		}
+	}
+
 	if (Event->type() == QEvent::NativeGesture)
 	{
 		QNativeGestureEvent* GestureEvent = static_cast<QNativeGestureEvent*>(Event);
@@ -129,6 +140,12 @@ void lcViewWidget::focusOutEvent(QFocusEvent* FocusEvent)
 
 void lcViewWidget::keyPressEvent(QKeyEvent* KeyEvent)
 {
+	if (mView->HandleAlignKey(KeyEvent->key()))
+	{
+		KeyEvent->accept();
+		return;
+	}
+
 	if (KeyEvent->key() == Qt::Key_Control || KeyEvent->key() == Qt::Key_Shift)
 	{
 		mView->SetMouseModifiers(KeyEvent->modifiers());

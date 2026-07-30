@@ -806,6 +806,20 @@ lcMesh* lcLibraryMeshData::CreateMesh()
 {
 	lcMesh* Mesh = new lcMesh();
 
+	Mesh->mConnections.reserve(mConnections.size());
+
+	for (const lcPartConnection& Connection : mConnections)
+	{
+		Mesh->mConnections.emplace_back(lcPartConnection
+		{
+			Connection.Type,
+			Connection.Gender,
+			lcVector3LDrawToLeoCAD(Connection.Start),
+			lcVector3LDrawToLeoCAD(Connection.End),
+			lcVector3LDrawToLeoCAD(Connection.Tangent)
+		});
+	}
+
 	int BaseVertices[LC_NUM_MESHDATA_TYPES];
 	int BaseConditionalVertices[LC_NUM_MESHDATA_TYPES];
 	int NumVertices = 0;
@@ -918,6 +932,15 @@ lcMesh* lcLibraryMeshData::CreateMesh()
 	UpdateMeshBoundingBox(Mesh);
 
 	return Mesh;
+}
+
+void lcLibraryMeshData::AddConnection(lcPartConnectionType Type, lcPartConnectionGender Gender, const lcVector3& Start, const lcVector3& End, const lcVector3& Tangent)
+{
+	for (const lcPartConnection& Connection : mConnections)
+		if (Connection.Type == Type && Connection.Gender == Gender && Connection.Start == Start && Connection.End == End && Connection.Tangent == Tangent)
+			return;
+
+	mConnections.emplace_back(lcPartConnection{ Type, Gender, Start, End, Tangent });
 }
 
 template<typename IndexType>
@@ -1396,6 +1419,16 @@ bool lcMeshLoader::ReadMeshData(lcFile& File, const lcMatrix44& CurrentTransform
 			lcMatrix44 IncludeTransform(lcVector4(fm[3], fm[6], fm[9], 0.0f), lcVector4(fm[4], fm[7], fm[10], 0.0f), lcVector4(fm[5], fm[8], fm[11], 0.0f), lcVector4(fm[0], fm[1], fm[2], 1.0f));
 			IncludeTransform = lcMul(IncludeTransform, CurrentTransform);
 			bool Mirror = IncludeTransform.Determinant() < 0.0f;
+			const lcVector3 ConnectionTangent = lcMul30(lcVector3(1.0f, 0.0f, 0.0f), IncludeTransform);
+
+			if (!strcmp(FileName, "AXLEHOLE.DAT"))
+				mMeshData.AddConnection(lcPartConnectionType::Axle, lcPartConnectionGender::Female, lcMul31(lcVector3(0.0f, 0.0f, 0.0f), IncludeTransform), lcMul31(lcVector3(0.0f, 1.0f, 0.0f), IncludeTransform), ConnectionTangent);
+			else if (!strcmp(FileName, "AXL3HOLE.DAT"))
+				mMeshData.AddConnection(lcPartConnectionType::Axle, lcPartConnectionGender::Female, lcMul31(lcVector3(0.0f, 0.0f, 0.0f), IncludeTransform), lcMul31(lcVector3(0.0f, 1.0f, 0.0f), IncludeTransform), ConnectionTangent);
+			else if (!strcmp(FileName, "AXLEHOL8.DAT"))
+				mMeshData.AddConnection(lcPartConnectionType::Axle, lcPartConnectionGender::Male, lcMul31(lcVector3(0.0f, 0.0f, 0.0f), IncludeTransform), lcMul31(lcVector3(0.0f, 1.0f, 0.0f), IncludeTransform), ConnectionTangent);
+			else if (!strcmp(FileName, "CONNHOLE.DAT"))
+				mMeshData.AddConnection(lcPartConnectionType::Pin, lcPartConnectionGender::Female, lcMul31(lcVector3(0.0f, -10.0f, 0.0f), IncludeTransform), lcMul31(lcVector3(0.0f, 10.0f, 0.0f), IncludeTransform), ConnectionTangent);
 
 			const auto FileCallback = [this, &IncludeTransform, &ColorCode, &Mirror, &InvertNext, &MeshDataType](lcFile& File)
 			{

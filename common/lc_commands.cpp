@@ -697,6 +697,13 @@ const lcCommand gCommands[] =
 		QT_TRANSLATE_NOOP("Status", "Rotate selected pieces"),
 		""
 	},
+	// LC_EDIT_ACTION_ALIGN
+	{
+		QT_TRANSLATE_NOOP("Action", "Edit.Tool.Align"),
+		QT_TRANSLATE_NOOP("Menu", "Align"),
+		QT_TRANSLATE_NOOP("Status", "Align a selected piece between two anchors"),
+		""
+	},
 	// LC_EDIT_ACTION_DELETE
 	{
 		QT_TRANSLATE_NOOP("Action", "Edit.Tool.Delete"),
@@ -1902,6 +1909,7 @@ const char* gToolNames[] =
 	QT_TRANSLATE_NOOP("Mouse", "Select"),              // lcTool::Select
 	QT_TRANSLATE_NOOP("Mouse", "Move"),                // lcTool::Move
 	QT_TRANSLATE_NOOP("Mouse", "Rotate"),              // lcTool::Rotate
+	QT_TRANSLATE_NOOP("Mouse", "Align"),               // lcTool::Align
 	QT_TRANSLATE_NOOP("Mouse", "Delete"),              // lcTool::Eraser
 	QT_TRANSLATE_NOOP("Mouse", "Paint"),               // lcTool::Paint
 	QT_TRANSLATE_NOOP("Mouse", "ColorPicker"),         // lcTool::ColorPicker

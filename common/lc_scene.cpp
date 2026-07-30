@@ -68,7 +68,7 @@ void lcScene::AddMesh(lcMesh* Mesh, const lcMatrix44& WorldMatrix, int ColorInde
 	const float Distance = fabsf(lcMul31(WorldMatrix[3], mViewMatrix).z) - mMeshLODDistance;
 	RenderMesh.LodIndex = mAllowLOD ? RenderMesh.Mesh->GetLodIndex(Distance) : LC_MESH_LOD_HIGH;
 
-	const bool ForceTranslucent = (mTranslucentFade && State == lcRenderMeshState::Faded);
+	const bool ForceTranslucent = State == lcRenderMeshState::Preview || (mTranslucentFade && State == lcRenderMeshState::Faded);
 	const bool Translucent = lcIsColorTranslucent(ColorIndex) || ForceTranslucent;
 	const lcMeshFlags Flags = Mesh->mFlags;
 	mHasFadedParts |= State == lcRenderMeshState::Faded;
@@ -180,6 +180,9 @@ void lcScene::DrawOpaqueMeshes(lcContext* Context, bool DrawLit, int PrimitiveTy
 
 			if (Section->PrimitiveType & (LC_MESH_TRIANGLES | LC_MESH_TEXTURED_TRIANGLES))
 			{
+				if (RenderMesh.State == lcRenderMeshState::Preview)
+					continue;
+
 				if (ColorIndex == gDefaultColor)
 					ColorIndex = RenderMesh.ColorIndex;
 
@@ -199,6 +202,9 @@ void lcScene::DrawOpaqueMeshes(lcContext* Context, bool DrawLit, int PrimitiveTy
 
 				case lcRenderMeshState::Focused:
 					Context->SetColorIndexTinted(ColorIndex, FocusedColor, 0.5f);
+					break;
+
+				case lcRenderMeshState::Preview:
 					break;
 
 				case lcRenderMeshState::Faded:
@@ -235,6 +241,10 @@ void lcScene::DrawOpaqueMeshes(lcContext* Context, bool DrawLit, int PrimitiveTy
 
 				case lcRenderMeshState::Focused:
 					Context->SetColor(FocusedColor);
+					break;
+
+				case lcRenderMeshState::Preview:
+					Context->SetColor(FocusedColor.x, FocusedColor.y, FocusedColor.z, 1.0f);
 					break;
 
 				case lcRenderMeshState::Highlighted:
@@ -372,6 +382,14 @@ void lcScene::DrawTranslucentMeshes(lcContext* Context, bool DrawLit, bool DrawF
 
 		case lcRenderMeshState::Focused:
 			Context->SetColorIndexTinted(ColorIndex, FocusedColor, 0.5f);
+			break;
+
+		case lcRenderMeshState::Preview:
+			{
+				lcVector4 PreviewColor = gColorList[ColorIndex].Value * 0.65f + FocusedColor * 0.35f;
+				PreviewColor.w = 0.35f;
+				Context->SetColor(PreviewColor);
+			}
 			break;
 
 		case lcRenderMeshState::Faded:
