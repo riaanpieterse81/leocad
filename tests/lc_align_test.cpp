@@ -1,5 +1,6 @@
 #include "lc_global.h"
 #include "lc_align.h"
+#include "lc_partconnection.h"
 
 namespace
 {
@@ -46,6 +47,40 @@ int main()
 			Failures++;
 		}
 	};
+
+	{
+		lcPartConnection Connection;
+
+		Check(lcGetPrimitiveConnection("AXLEHOLE.DAT", Connection), "closed axle-hole primitive connection");
+		Check(Connection.Type == lcPartConnectionType::Axle && Connection.Gender == lcPartConnectionGender::Female, "closed axle-hole compatibility");
+
+		Check(lcGetPrimitiveConnection("AXL3HOLE.DAT", Connection), "three-lobe axle-hole primitive connection");
+		Check(Connection.Type == lcPartConnectionType::Axle && Connection.Gender == lcPartConnectionGender::Female, "three-lobe axle-hole compatibility");
+
+		Check(lcGetPrimitiveConnection("AXLEHOL4.DAT", Connection), "open axle-hole primitive connection");
+		Check(Connection.Type == lcPartConnectionType::Axle && Connection.Gender == lcPartConnectionGender::Female, "open axle-hole compatibility");
+		Check(Near(Connection.Start, lcVector3(0.0f, 0.0f, 0.0f)) && Near(Connection.End, lcVector3(0.0f, 1.0f, 0.0f)), "open axle-hole axis");
+
+		Check(lcGetPrimitiveConnection("AXLEHOL8.DAT", Connection), "axle perimeter primitive connection");
+		Check(Connection.Type == lcPartConnectionType::Axle && Connection.Gender == lcPartConnectionGender::Male, "axle perimeter compatibility");
+
+		Check(lcGetPrimitiveConnection("CONFRIC4.DAT", Connection), "friction-pin primitive connection");
+		Check(Connection.Type == lcPartConnectionType::Pin && Connection.Gender == lcPartConnectionGender::Male, "friction-pin compatibility");
+		Check(Near(Connection.Start, lcVector3(0.0f, 0.0f, 0.0f)) && Near(Connection.End, lcVector3(0.0f, -20.0f, 0.0f)), "friction-pin axis");
+
+		Check(lcGetPrimitiveConnection("CONNHOLE.DAT", Connection), "connector-hole primitive connection");
+		Check(Connection.Type == lcPartConnectionType::Pin && Connection.Gender == lcPartConnectionGender::Female, "connector-hole compatibility");
+
+		Check(lcGetPrimitiveConnection("BEAMHOLE.DAT", Connection), "beam-hole primitive connection");
+		Check(Connection.Type == lcPartConnectionType::Pin && Connection.Gender == lcPartConnectionGender::Female, "beam-hole compatibility");
+		Check(Near(Connection.Start, lcVector3(0.0f, -10.0f, 0.0f)) && Near(Connection.End, lcVector3(0.0f, 10.0f, 0.0f)), "beam-hole axis");
+
+		Check(lcGetPrimitiveConnection("PEGHOLE.DAT", Connection), "peg-hole entrance primitive connection");
+		Check(Connection.Type == lcPartConnectionType::Pin && Connection.Gender == lcPartConnectionGender::Female, "peg-hole compatibility");
+		Check(Near(Connection.Start, lcVector3(0.0f, 0.0f, 0.0f)) && Near(Connection.End, lcVector3(0.0f, 10.0f, 0.0f)), "peg-hole entrance-to-center axis");
+
+		Check(!lcGetPrimitiveConnection("RECT.DAT", Connection), "non-connector primitive rejected");
+	}
 
 	{
 		const lcMatrix33 Rotation = lcMatrix33RotationZ(LC_PI * 0.5f);

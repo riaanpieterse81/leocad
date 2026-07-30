@@ -972,12 +972,6 @@ void lcView::OnDraw()
 
 	if (DrawInterface && gMainWindow->GetTool() == lcTool::Align)
 		DrawAlignOverlay();
-
-#ifndef QT_NO_DEBUG
-	if (DrawInterface)
-		DrawDebugRayHit();
-#endif
-
 	if (DrawOverlays)
 		DrawAxes();
 
@@ -1992,149 +1986,6 @@ bool lcView::HandleAlignKey(int Key)
 	Redraw();
 	return true;
 }
-
-#ifndef QT_NO_DEBUG
-void lcView::UpdateDebugRayHit()
-{
-	mDebugRayHitValid = false;
-	mDebugRayHitSnap = lcDebugRayHitSnap::None;
-	mDebugConnectionVertices.clear();
-
-	if (gMainWindow->GetTool() != lcTool::Select)
-		return;
-
-	const lcObjectRayTest ObjectRayTest = RayTest(true, false);
-	const lcMeshRayHit& MeshRayHit = ObjectRayTest.PieceInfoRayTest.MeshRayHit;
-
-	if (!ObjectRayTest.ObjectSection.Object || !MeshRayHit.HasIntersection)
-		return;
-
-	lcMatrix44 Transform = ObjectRayTest.PieceInfoRayTest.Transform;
-
-	if (mActiveSubmodelInstance)
-		Transform = lcMul(Transform, mActiveSubmodelTransform);
-
-	if (ObjectRayTest.PieceInfoRayTest.Info && ObjectRayTest.PieceInfoRayTest.Info->GetMesh())
-	{
-		const std::vector<lcPartConnection>& Connections = ObjectRayTest.PieceInfoRayTest.Info->GetMesh()->mConnections;
-		mDebugConnectionVertices.reserve(Connections.size() * 2);
-
-		for (const lcPartConnection& Connection : Connections)
-		{
-			mDebugConnectionVertices.emplace_back(lcMul31(Connection.Start, Transform));
-			mDebugConnectionVertices.emplace_back(lcMul31(Connection.End, Transform));
-		}
-	}
-
-	mDebugRayHitPosition = lcMul31(MeshRayHit.Position, Transform);
-
-	for (int VertexIndex = 0; VertexIndex < 3; VertexIndex++)
-		mDebugRayHitVertices[VertexIndex] = lcMul31(MeshRayHit.Vertices[VertexIndex], Transform);
-
-	constexpr float CandidateSnapDistance = 16.0f;
-	float ClosestCandidateDistanceSquared = CandidateSnapDistance * CandidateSnapDistance;
-
-	auto TestCandidate = [this, &ClosestCandidateDistanceSquared](const lcVector3& CandidatePosition, lcDebugRayHitSnap SnapType)
-	{
-		const lcVector3 ScreenPosition = ProjectPoint(CandidatePosition);
-		const float DeltaX = ScreenPosition.x - mMouseX;
-		const float DeltaY = ScreenPosition.y - mMouseY;
-		const float DistanceSquared = DeltaX * DeltaX + DeltaY * DeltaY;
-
-		if (DistanceSquared < ClosestCandidateDistanceSquared)
-		{
-			ClosestCandidateDistanceSquared = DistanceSquared;
-			mDebugRayHitPosition = CandidatePosition;
-			mDebugRayHitSnap = SnapType;
-		}
-	};
-
-	for (int VertexIndex = 0; VertexIndex < 3; VertexIndex++)
-		TestCandidate(mDebugRayHitVertices[VertexIndex], lcDebugRayHitSnap::Vertex);
-
-	for (int EdgeIndex = 0; EdgeIndex < 3; EdgeIndex++)
-	{
-		const int NextVertexIndex = (EdgeIndex + 1) % 3;
-		const lcVector3 EdgeMidpoint = (mDebugRayHitVertices[EdgeIndex] + mDebugRayHitVertices[NextVertexIndex]) * 0.5f;
-		TestCandidate(EdgeMidpoint, lcDebugRayHitSnap::EdgeMidpoint);
-	}
-
-	const lcVector3 TriangleNormal = lcCross(mDebugRayHitVertices[1] - mDebugRayHitVertices[0], mDebugRayHitVertices[2] - mDebugRayHitVertices[0]);
-	const float NormalLengthSquared = TriangleNormal.LengthSquared();
-
-	if (NormalLengthSquared <= 0.0f)
-		return;
-
-	mDebugRayHitNormal = TriangleNormal / sqrtf(NormalLengthSquared);
-	mDebugRayHitValid = true;
-}
-
-void lcView::DrawDebugRayHit() const
-{
-	if (!mDebugRayHitValid)
-		return;
-
-	struct lcDebugRayHitVertex
-	{
-		lcVector3 Position;
-		quint32 Color;
-	};
-
-	const quint32 TriangleColor = LC_RGBA(0, 220, 255, 255);
-	const quint32 NormalColor = LC_RGBA(255, 64, 192, 255);
-	quint32 PointColor;
-
-	switch (mDebugRayHitSnap)
-	{
-	case lcDebugRayHitSnap::None:
-		PointColor = LC_RGBA(255, 255, 255, 255);
-		break;
-
-	case lcDebugRayHitSnap::Vertex:
-		PointColor = LC_RGBA(255, 220, 0, 255);
-		break;
-
-	case lcDebugRayHitSnap::EdgeMidpoint:
-		PointColor = LC_RGBA(255, 128, 0, 255);
-		break;
-	}
-	constexpr float NormalLength = 10.0f;
-	constexpr float PointRadius = 1.5f;
-
-	const lcDebugRayHitVertex Vertices[] =
-	{
-		{ mDebugRayHitVertices[0], TriangleColor }, { mDebugRayHitVertices[1], TriangleColor },
-		{ mDebugRayHitVertices[1], TriangleColor }, { mDebugRayHitVertices[2], TriangleColor },
-		{ mDebugRayHitVertices[2], TriangleColor }, { mDebugRayHitVertices[0], TriangleColor },
-		{ mDebugRayHitPosition, NormalColor }, { mDebugRayHitPosition + mDebugRayHitNormal * NormalLength, NormalColor },
-		{ mDebugRayHitPosition - lcVector3(PointRadius, 0.0f, 0.0f), PointColor }, { mDebugRayHitPosition + lcVector3(PointRadius, 0.0f, 0.0f), PointColor },
-		{ mDebugRayHitPosition - lcVector3(0.0f, PointRadius, 0.0f), PointColor }, { mDebugRayHitPosition + lcVector3(0.0f, PointRadius, 0.0f), PointColor },
-		{ mDebugRayHitPosition - lcVector3(0.0f, 0.0f, PointRadius), PointColor }, { mDebugRayHitPosition + lcVector3(0.0f, 0.0f, PointRadius), PointColor }
-	};
-
-	mContext->SetWorldMatrix(lcMatrix44Identity());
-	mContext->SetViewMatrix(mCamera->mWorldView);
-	mContext->SetProjectionMatrix(GetProjectionMatrix());
-	mContext->SetLineWidth(2.0f);
-	mContext->SetMaterial(lcMaterialType::UnlitVertexColor);
-	mContext->SetVertexBufferPointer(Vertices);
-	mContext->SetVertexFormat(0, 3, 0, 0, 4, false);
-	mContext->EnableDepthTest(false);
-	mContext->DrawPrimitives(GL_LINES, 0, sizeof(Vertices) / sizeof(Vertices[0]));
-
-	if (!mDebugConnectionVertices.empty())
-	{
-		mContext->SetMaterial(lcMaterialType::UnlitColor);
-		mContext->SetColor(0.2f, 1.0f, 0.2f, 1.0f);
-		mContext->SetLineWidth(4.0f);
-		mContext->SetVertexBufferPointer(mDebugConnectionVertices.data());
-		mContext->SetVertexFormatPosition(3);
-		mContext->DrawPrimitives(GL_LINES, 0, static_cast<int>(mDebugConnectionVertices.size()));
-	}
-
-	mContext->EnableDepthTest(true);
-}
-#endif
 
 lcTrackTool lcView::GetOverrideTrackTool(Qt::MouseButton Button) const
 {
@@ -3339,15 +3190,6 @@ void lcView::OnMouseMove()
 		if (gMainWindow->GetTool() == lcTool::Align)
 			Redraw();
 	}
-
-#ifndef QT_NO_DEBUG
-	if (mTrackButton == lcTrackButton::None)
-	{
-		UpdateDebugRayHit();
-		Redraw();
-	}
-#endif
-
 	if (mTrackButton == lcTrackButton::None)
 	{
 		if (mViewSphere->OnMouseMove())

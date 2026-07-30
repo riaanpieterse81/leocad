@@ -312,12 +312,6 @@ protected:
 	void DrawAlignOverlay() const;
 	void AlignToolClicked();
 	void ResetAlignTool();
-
-#ifndef QT_NO_DEBUG
-	void UpdateDebugRayHit();
-	void DrawDebugRayHit() const;
-#endif
-
 	lcMatrix44 GetTileProjectionMatrix(int CurrentRow, int CurrentColumn, int CurrentTileWidth, int CurrentTileHeight) const;
 
 	lcCursor GetCursor() const;
@@ -396,23 +390,6 @@ protected:
 	lcAlignAnchor mAlignSourceDisplayAnchor;
 	lcMatrix44 mAlignPreviewTransform;
 	std::vector<lcVector3> mAlignConnectionVertices;
-
-#ifndef QT_NO_DEBUG
-	enum class lcDebugRayHitSnap
-	{
-		None,
-		Vertex,
-		EdgeMidpoint
-	};
-
-	bool mDebugRayHitValid = false;
-	lcDebugRayHitSnap mDebugRayHitSnap = lcDebugRayHitSnap::None;
-	lcVector3 mDebugRayHitPosition;
-	lcVector3 mDebugRayHitNormal;
-	lcVector3 mDebugRayHitVertices[3];
-	std::vector<lcVector3> mDebugConnectionVertices;
-#endif
-
 	static QPointer<lcFindReplaceWidget> mFindWidget;
 	static lcFindReplaceParams mFindReplaceParams;
 

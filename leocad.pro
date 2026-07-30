@@ -174,6 +174,7 @@ SOURCES += \
 	common/group.cpp \
 	common/image.cpp \
 	common/lc_align.cpp \
+	common/lc_partconnection.cpp \
 	common/lc_modelhistory.cpp \
 	common/light.cpp \
 	common/minifig.cpp \
@@ -253,6 +254,7 @@ HEADERS += \
 	common/group.h \
 	common/image.h \
 	common/lc_align.h \
+	common/lc_partconnection.h \
 	common/lc_modelhistory.h \
 	common/light.h \
 	common/minifig.h \

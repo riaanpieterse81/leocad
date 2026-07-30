@@ -496,6 +496,32 @@ Implemented the first semantic anchor provider alongside the geometry fallback:
   bright green. This makes empty-space centers, such as the axle hole in wheel
   `55982`, visible without relying on a triangle beneath the cursor.
 
+Connector discovery now uses a tested semantic primitive registry rather than
+embedding part-number exceptions in the loader. The first registry expansion
+adds `axlehol4.dat`, `beamhole.dat` and `peghole.dat`, which are the primitives
+used by liftarm `32140`. This provides its open cross axle hole, its complete
+beam-hole axis, and entrance-to-centre half-axes for the other round pin holes.
+The half-axes preserve the exact surface anchor while making the two opposing
+`peghole.dat` references meet as one continuous 20-LDU through-hole overlay.
+`confric4.dat` supplies the male round-pin axis on axle pin `18651`, so both
+sides of that part participate in typed compatibility checks.
+Only primitives whose connector meaning and local axis have been verified are
+added: matching file names heuristically would misclassify the many LDraw
+primitives that draw only an edge, surface fragment or adjacent-hole negative.
+
+This registry should be expanded by primitive family and backed by focused
+tests. It can cover a large part of the official library, but cannot guarantee
+every connection because LDraw has no standard connectivity field and some
+parts construct holes as inline geometry. Complete coverage still requires the
+optional semantic connector provider described in Stage 4; geometry anchors
+remain the fallback when neither source is available.
+
+The Stage 0 pink normal, cyan triangle and white/yellow/orange point overlay
+has been removed from the normal Select tool. It was a development diagnostic,
+not part of the Align interaction. Detailed triangle hits remain available
+internally and Align continues to draw its own candidate feedback only while
+the tool is active.
+
 Manual validation is still required for wheel `55982`, axle `3705`, a motor
 using `connhole.dat`, and rotated or nested instances before this provider is
 promoted into the reusable Align anchor API.

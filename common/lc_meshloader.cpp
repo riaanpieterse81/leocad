@@ -1,5 +1,6 @@
 #include "lc_global.h"
 #include "lc_meshloader.h"
+#include "lc_partconnection.h"
 #include "lc_file.h"
 #include "lc_colors.h"
 #include "lc_library.h"
@@ -1419,16 +1420,13 @@ bool lcMeshLoader::ReadMeshData(lcFile& File, const lcMatrix44& CurrentTransform
 			lcMatrix44 IncludeTransform(lcVector4(fm[3], fm[6], fm[9], 0.0f), lcVector4(fm[4], fm[7], fm[10], 0.0f), lcVector4(fm[5], fm[8], fm[11], 0.0f), lcVector4(fm[0], fm[1], fm[2], 1.0f));
 			IncludeTransform = lcMul(IncludeTransform, CurrentTransform);
 			bool Mirror = IncludeTransform.Determinant() < 0.0f;
-			const lcVector3 ConnectionTangent = lcMul30(lcVector3(1.0f, 0.0f, 0.0f), IncludeTransform);
-
-			if (!strcmp(FileName, "AXLEHOLE.DAT"))
-				mMeshData.AddConnection(lcPartConnectionType::Axle, lcPartConnectionGender::Female, lcMul31(lcVector3(0.0f, 0.0f, 0.0f), IncludeTransform), lcMul31(lcVector3(0.0f, 1.0f, 0.0f), IncludeTransform), ConnectionTangent);
-			else if (!strcmp(FileName, "AXL3HOLE.DAT"))
-				mMeshData.AddConnection(lcPartConnectionType::Axle, lcPartConnectionGender::Female, lcMul31(lcVector3(0.0f, 0.0f, 0.0f), IncludeTransform), lcMul31(lcVector3(0.0f, 1.0f, 0.0f), IncludeTransform), ConnectionTangent);
-			else if (!strcmp(FileName, "AXLEHOL8.DAT"))
-				mMeshData.AddConnection(lcPartConnectionType::Axle, lcPartConnectionGender::Male, lcMul31(lcVector3(0.0f, 0.0f, 0.0f), IncludeTransform), lcMul31(lcVector3(0.0f, 1.0f, 0.0f), IncludeTransform), ConnectionTangent);
-			else if (!strcmp(FileName, "CONNHOLE.DAT"))
-				mMeshData.AddConnection(lcPartConnectionType::Pin, lcPartConnectionGender::Female, lcMul31(lcVector3(0.0f, -10.0f, 0.0f), IncludeTransform), lcMul31(lcVector3(0.0f, 10.0f, 0.0f), IncludeTransform), ConnectionTangent);
+			lcPartConnection PrimitiveConnection;
+			if (lcGetPrimitiveConnection(FileName, PrimitiveConnection))
+			{
+				mMeshData.AddConnection(PrimitiveConnection.Type, PrimitiveConnection.Gender,
+					lcMul31(PrimitiveConnection.Start, IncludeTransform), lcMul31(PrimitiveConnection.End, IncludeTransform),
+					lcMul30(PrimitiveConnection.Tangent, IncludeTransform));
+			}
 
 			const auto FileCallback = [this, &IncludeTransform, &ColorCode, &Mirror, &InvertNext, &MeshDataType](lcFile& File)
 			{
